@@ -1,8 +1,9 @@
+from datetime import datetime, timedelta
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List, Optional
 from pydantic import BaseModel
-from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders
+from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders, restock_orders, tasks
 
 app = FastAPI(title="Factory Inventory Management System")
 
@@ -67,6 +68,7 @@ class InventoryItem(BaseModel):
     unit_cost: float
     location: str
     last_updated: str
+    lead_time_days: Optional[int] = None
 
 class Order(BaseModel):
     id: str
@@ -100,6 +102,7 @@ class BacklogItem(BaseModel):
     days_delayed: int
     priority: str
     has_purchase_order: Optional[bool] = False
+    purchase_order_id: Optional[str] = None
 
 class PurchaseOrder(BaseModel):
     id: str
@@ -119,6 +122,53 @@ class CreatePurchaseOrderRequest(BaseModel):
     unit_cost: float
     expected_delivery_date: str
     notes: Optional[str] = None
+
+class Task(BaseModel):
+    id: int
+    title: str
+    priority: str
+    dueDate: str
+    status: str = "pending"
+
+class CreateTaskRequest(BaseModel):
+    title: str
+    priority: str = "medium"
+    dueDate: str
+
+# Restocking models
+DEFAULT_LEAD_TIME_DAYS = 14
+
+class RestockLine(BaseModel):
+    sku: str
+    name: str
+    quantity: int
+    unit_cost: float
+    line_total: float
+    lead_time_days: int
+
+class RestockRecommendation(BaseModel):
+    budget: float
+    total: float
+    remaining: float
+    lines: List[RestockLine]
+
+class RestockOrderLineRequest(BaseModel):
+    sku: str
+    quantity: int
+
+class CreateRestockOrderRequest(BaseModel):
+    budget: float
+    lines: List[RestockOrderLineRequest]
+
+class RestockOrder(BaseModel):
+    id: str
+    created_at: str
+    budget: float
+    total: float
+    lines: List[RestockLine]
+    lead_time_days: int
+    expected_delivery_date: str
+    status: str
 
 # API endpoints
 @app.get("/")
@@ -174,8 +224,11 @@ def get_backlog():
     for item in backlog_items:
         item_dict = dict(item)
         # Check if this backlog item has a purchase order
-        has_po = any(po["backlog_item_id"] == item["id"] for po in purchase_orders)
-        item_dict["has_purchase_order"] = has_po
+        po = next((po for po in purchase_orders if po["backlog_item_id"] == item["id"]), None)
+        item_dict["has_purchase_order"] = po is not None
+        # Expose the PO id so the Dashboard can show "View PO" after a reload,
+        # not only right after the PO was created in the same session.
+        item_dict["purchase_order_id"] = po["id"] if po else None
         result.append(item_dict)
     return result
 
@@ -304,6 +357,171 @@ def get_monthly_trends():
     result.sort(key=lambda x: x['month'])
     return result
 
+def _build_restock_line(item: dict, quantity: int) -> dict:
+    """Build an order line from an inventory record, defaulting lead time when the item has none."""
+    return {
+        "sku": item["sku"],
+        "name": item["name"],
+        "quantity": quantity,
+        "unit_cost": item["unit_cost"],
+        "line_total": round(quantity * item["unit_cost"], 2),
+        "lead_time_days": item.get("lead_time_days") or DEFAULT_LEAD_TIME_DAYS,
+    }
+
+@app.get("/api/restocking/recommendations", response_model=RestockRecommendation)
+def get_restock_recommendations(budget: float = 0):
+    """Recommend forecasted items to restock within a budget, most urgent first"""
+    if budget < 0:
+        raise HTTPException(status_code=400, detail="Budget must not be negative")
+
+    inventory_by_sku = {item["sku"]: item for item in inventory_items}
+    candidates = []
+    for forecast in demand_forecasts:
+        item = inventory_by_sku.get(forecast["item_sku"])
+        if item is None or item["unit_cost"] <= 0:
+            continue
+        shortfall = forecast["forecasted_demand"] - item["quantity_on_hand"]
+        if shortfall <= 0:
+            continue  # Already enough stock to cover the forecast
+        # Stock cover = fraction of forecast demand already in stock; lower means more urgent
+        cover = item["quantity_on_hand"] / forecast["forecasted_demand"]
+        candidates.append((cover, -shortfall, item, shortfall))
+    candidates.sort(key=lambda c: (c[0], c[1]))
+
+    # Greedy fill: buy as much of each urgent shortfall as the remaining budget allows
+    remaining = budget
+    lines = []
+    for _, _, item, shortfall in candidates:
+        quantity = min(shortfall, int(remaining // item["unit_cost"]))
+        if quantity <= 0:
+            continue
+        line = _build_restock_line(item, quantity)
+        lines.append(line)
+        remaining -= line["line_total"]
+
+    total = round(sum(line["line_total"] for line in lines), 2)
+    return {"budget": budget, "total": total, "remaining": round(budget - total, 2), "lines": lines}
+
+@app.post("/api/restock-orders", response_model=RestockOrder, status_code=201)
+def create_restock_order(request: CreateRestockOrderRequest):
+    """Submit a restocking order; totals and lead time are computed server-side"""
+    if not request.lines:
+        raise HTTPException(status_code=400, detail="Order must contain at least one line")
+
+    inventory_by_sku = {item["sku"]: item for item in inventory_items}
+    lines = []
+    for requested in request.lines:
+        item = inventory_by_sku.get(requested.sku)
+        if item is None:
+            raise HTTPException(status_code=400, detail=f"Unknown SKU: {requested.sku}")
+        if requested.quantity <= 0:
+            raise HTTPException(status_code=400, detail=f"Quantity must be positive for {requested.sku}")
+        lines.append(_build_restock_line(item, requested.quantity))
+
+    total = round(sum(line["line_total"] for line in lines), 2)
+    if total > request.budget:
+        raise HTTPException(status_code=400, detail="Order total exceeds budget")
+
+    # The order arrives when its slowest line arrives
+    lead_time_days = max(line["lead_time_days"] for line in lines)
+    now = datetime.now()
+    order = {
+        "id": f"RST-{len(restock_orders) + 1:04d}",
+        "created_at": now.isoformat(timespec="seconds"),
+        "budget": request.budget,
+        "total": total,
+        "lines": lines,
+        "lead_time_days": lead_time_days,
+        "expected_delivery_date": (now + timedelta(days=lead_time_days)).date().isoformat(),
+        "status": "Submitted",
+    }
+    restock_orders.append(order)
+    return order
+
+@app.get("/api/restock-orders", response_model=List[RestockOrder])
+def get_restock_orders():
+    """List submitted restocking orders, newest first"""
+    return list(reversed(restock_orders))
+
+# --- Tasks (in-memory; the client merges these with its built-in mock tasks) ---
+
+@app.get("/api/tasks", response_model=List[Task])
+def get_tasks():
+    """Get tasks created through the API, newest first."""
+    return list(reversed(tasks))
+
+@app.post("/api/tasks", response_model=Task, status_code=201)
+def create_task(request: CreateTaskRequest):
+    """Create a task."""
+    if not request.title.strip():
+        raise HTTPException(status_code=400, detail="Task title is required")
+    # Ids start at 1000 so they can never collide with the client's built-in
+    # mock tasks (ids 1-4), which share the same list in the UI.
+    next_id = max([t["id"] for t in tasks], default=999) + 1
+    task = {
+        "id": next_id,
+        "title": request.title.strip(),
+        "priority": request.priority,
+        "dueDate": request.dueDate,
+        "status": "pending",
+    }
+    tasks.append(task)
+    return task
+
+@app.delete("/api/tasks/{task_id}")
+def delete_task(task_id: int):
+    """Delete a task."""
+    for i, task in enumerate(tasks):
+        if task["id"] == task_id:
+            tasks.pop(i)
+            return {"message": "Task deleted"}
+    raise HTTPException(status_code=404, detail="Task not found")
+
+@app.patch("/api/tasks/{task_id}", response_model=Task)
+def toggle_task(task_id: int):
+    """Toggle a task between pending and completed."""
+    for task in tasks:
+        if task["id"] == task_id:
+            task["status"] = "completed" if task["status"] == "pending" else "pending"
+            return task
+    raise HTTPException(status_code=404, detail="Task not found")
+
+# --- Purchase orders for backlog items (in-memory) ---
+
+@app.post("/api/purchase-orders", response_model=PurchaseOrder, status_code=201)
+def create_purchase_order(request: CreatePurchaseOrderRequest):
+    """Create a purchase order for a backlog item (one per item)."""
+    if not any(b["id"] == request.backlog_item_id for b in backlog_items):
+        raise HTTPException(status_code=404, detail="Backlog item not found")
+    if any(po["backlog_item_id"] == request.backlog_item_id for po in purchase_orders):
+        raise HTTPException(status_code=400, detail="Purchase order already exists for this backlog item")
+    if request.quantity <= 0 or request.unit_cost < 0:
+        raise HTTPException(status_code=400, detail="Quantity must be positive and unit cost cannot be negative")
+    if not request.supplier_name.strip():
+        raise HTTPException(status_code=400, detail="Supplier name is required")
+    po = {
+        "id": f"PO-{len(purchase_orders) + 1:04d}",
+        "backlog_item_id": request.backlog_item_id,
+        "supplier_name": request.supplier_name.strip(),
+        "quantity": request.quantity,
+        "unit_cost": request.unit_cost,
+        "expected_delivery_date": request.expected_delivery_date,
+        "status": "Pending",
+        "created_date": datetime.now().isoformat(timespec="seconds"),
+        "notes": request.notes,
+    }
+    purchase_orders.append(po)
+    return po
+
+@app.get("/api/purchase-orders/{backlog_item_id}", response_model=PurchaseOrder)
+def get_purchase_order_by_backlog_item(backlog_item_id: str):
+    """Get the purchase order for a backlog item."""
+    for po in purchase_orders:
+        if po["backlog_item_id"] == backlog_item_id:
+            return po
+    raise HTTPException(status_code=404, detail="Purchase order not found")
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8001)
+

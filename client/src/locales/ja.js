@@ -6,6 +6,7 @@ export default {
     orders: '注文',
     finance: '財務',
     demandForecast: '需要予測',
+    restocking: '補充発注',
     companyName: '触媒コンポーネンツ',
     subtitle: '在庫管理システム'
   },
@@ -126,7 +127,77 @@ export default {
       status: 'ステータス',
       expectedDelivery: '予定配達日',
       actualDelivery: '実際の配達日'
+    },
+    submitted: {
+      title: '発注済みの注文',
+      description: '補充発注タブから行った補充注文',
+      empty: '補充注文はまだありません',
+      orderId: '注文ID',
+      submittedOn: '発注日',
+      items: '品目',
+      total: '合計',
+      leadTime: 'リードタイム',
+      leadTimeDays: '{days}日',
+      expectedDelivery: '納品予定日',
+      status: 'ステータス'
     }
+  },
+
+  // 補充発注
+  restocking: {
+    title: '補充発注',
+    description: '予算を設定し、需要予測が最も緊急な品目を補充します',
+    budget: '利用可能な予算',
+    selectedTotal: '注文合計',
+    remaining: '残りの予算',
+    leadTime: '想定リードタイム',
+    leadTimeDays: '{days}日',
+    recommendations: '推奨品目',
+    noRecommendations: 'この予算で補充できる品目はありません',
+    placeOrder: '注文する',
+    placing: '注文を送信中...',
+    overBudget: '注文合計が予算を超えています',
+    orderPlaced: '注文 {id} を送信しました。納品予定は{days}日後です。',
+    table: {
+      include: '含める',
+      sku: 'SKU',
+      name: '品目',
+      forecast: '予測',
+      quantity: '数量',
+      unitCost: '単価',
+      lineTotal: '小計',
+      leadTime: 'リードタイム'
+    }
+  },
+
+  // 発注書（ダッシュボードのバックログモーダル）
+  purchaseOrder: {
+    createTitle: '発注書を作成',
+    viewTitle: '発注書の詳細',
+    sku: 'SKU',
+    itemName: '品目',
+    quantityNeeded: '必要数量',
+    quantityAvailable: '利用可能数量',
+    shortage: '不足数',
+    units: '{count} 個',
+    supplierName: 'サプライヤー名',
+    quantity: '数量',
+    unitCost: '単価',
+    expectedDelivery: '納品予定日',
+    notes: '備考（任意）',
+    notesPlaceholder: 'この発注に関する備考を入力してください',
+    total: '合計',
+    submit: '発注書を作成',
+    submitting: '作成中...',
+    cancel: 'キャンセル',
+    close: '閉じる',
+    poId: '発注書ID',
+    status: 'ステータス',
+    createdDate: '作成日',
+    loading: '発注書を読み込み中...',
+    loadError: '発注書の読み込みに失敗しました',
+    createError: '発注書の作成に失敗しました',
+    noNotes: 'なし'
   },
 
   // Finance/Spending
