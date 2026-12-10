@@ -6,6 +6,7 @@ export default {
     orders: 'Orders',
     finance: 'Finance',
     demandForecast: 'Demand Forecast',
+    restocking: 'Restocking',
     companyName: 'Catalyst Components',
     subtitle: 'Inventory Management System'
   },
@@ -126,7 +127,77 @@ export default {
       status: 'Status',
       expectedDelivery: 'Expected Delivery',
       actualDelivery: 'Actual Delivery'
+    },
+    submitted: {
+      title: 'Submitted Orders',
+      description: 'Restocking orders placed from the Restocking tab',
+      empty: 'No restocking orders submitted yet',
+      orderId: 'Order ID',
+      submittedOn: 'Submitted',
+      items: 'Items',
+      total: 'Total',
+      leadTime: 'Lead Time',
+      leadTimeDays: '{days} days',
+      expectedDelivery: 'Expected Delivery',
+      status: 'Status'
     }
+  },
+
+  // Restocking
+  restocking: {
+    title: 'Restocking',
+    description: 'Set a budget and restock the items with the most urgent forecasted demand',
+    budget: 'Available Budget',
+    selectedTotal: 'Order Total',
+    remaining: 'Remaining Budget',
+    leadTime: 'Estimated Lead Time',
+    leadTimeDays: '{days} days',
+    recommendations: 'Recommended Items',
+    noRecommendations: 'No items to restock within this budget',
+    placeOrder: 'Place Order',
+    placing: 'Placing order...',
+    overBudget: 'Order total exceeds the budget',
+    orderPlaced: 'Order {id} placed. Expected delivery in {days} days.',
+    table: {
+      include: 'Include',
+      sku: 'SKU',
+      name: 'Item',
+      forecast: 'Forecast',
+      quantity: 'Quantity',
+      unitCost: 'Unit Cost',
+      lineTotal: 'Line Total',
+      leadTime: 'Lead Time'
+    }
+  },
+
+  // Purchase Orders (Dashboard backlog modal)
+  purchaseOrder: {
+    createTitle: 'Create Purchase Order',
+    viewTitle: 'Purchase Order Details',
+    sku: 'SKU',
+    itemName: 'Item',
+    quantityNeeded: 'Quantity Needed',
+    quantityAvailable: 'Quantity Available',
+    shortage: 'Shortage',
+    units: '{count} units',
+    supplierName: 'Supplier Name',
+    quantity: 'Quantity',
+    unitCost: 'Unit Cost',
+    expectedDelivery: 'Expected Delivery Date',
+    notes: 'Notes (optional)',
+    notesPlaceholder: 'Add any notes for this order',
+    total: 'Total',
+    submit: 'Create Purchase Order',
+    submitting: 'Creating...',
+    cancel: 'Cancel',
+    close: 'Close',
+    poId: 'PO ID',
+    status: 'Status',
+    createdDate: 'Created',
+    loading: 'Loading purchase order...',
+    loadError: 'Failed to load purchase order',
+    createError: 'Failed to create purchase order',
+    noNotes: 'None'
   },
 
   // Finance/Spending

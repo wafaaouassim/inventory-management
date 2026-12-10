@@ -12,6 +12,7 @@ server_path = Path(__file__).parent.parent.parent / "server"
 sys.path.insert(0, str(server_path))
 
 from main import app
+from mock_data import restock_orders, tasks, purchase_orders
 
 
 @pytest.fixture
@@ -19,6 +20,24 @@ def client():
     """Create a test client for the FastAPI application."""
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture(autouse=True)
+def clear_restock_orders():
+    """Restock orders live in memory, so reset them around every test to keep tests independent."""
+    restock_orders.clear()
+    yield
+    restock_orders.clear()
+
+
+@pytest.fixture(autouse=True)
+def reset_runtime_state():
+    """Tasks and purchase orders created by tests live in memory; restore them so tests stay independent."""
+    original_pos = list(purchase_orders)
+    tasks.clear()
+    yield
+    tasks.clear()
+    purchase_orders[:] = original_pos
 
 
 @pytest.fixture
